@@ -11,8 +11,13 @@ permissions:
 jobs:
   verify-scripts:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+      - name: Check Rust formatting
+        run: rustfmt --check --edition 2021 scripts/auto-update-user.rs scripts/auto-update-system.rs
       - name: Compile-check Rust std-only scripts
         run: |
           rustc --edition 2021 --crate-type bin -D warnings scripts/auto-update-user.rs -o /tmp/auto-update-user
