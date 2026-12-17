@@ -1,0 +1,14 @@
+[Unit]
+Description=System-scope automatic updates (APT/Snap/Flatpak/fwupd refresh)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/auto-update-system
+TimeoutStartSec=7200
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

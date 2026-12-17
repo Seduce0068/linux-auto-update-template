@@ -1,0 +1,14 @@
+[Unit]
+Description=User-scope automatic updates (runtimes, package managers, and clean git repos)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.cargo/bin/rust-script %h/.local/share/auto-update/auto-update-user.rs
+TimeoutStartSec=7200
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target

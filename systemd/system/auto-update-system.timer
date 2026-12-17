@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily system-scope automatic updates
+
+[Timer]
+OnCalendar=*-*-* 02:10:00
+RandomizedDelaySec=20m
+Persistent=true
+AccuracySec=1m
+Unit=auto-update-system.service
+
+[Install]
+WantedBy=timers.target

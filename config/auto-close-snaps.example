@@ -1,0 +1,5 @@
+# Snap apps that auto-update-system is allowed to stop (via systemd user scope)
+# when `snap refresh` fails with "has running apps".
+# One snap name per line; comments start with #.
+# Example:
+# firefox

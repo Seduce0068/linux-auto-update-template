@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily user-scope automatic updates
+
+[Timer]
+OnCalendar=*-*-* 02:45:00
+RandomizedDelaySec=15m
+Persistent=true
+AccuracySec=1m
+Unit=auto-update-user.service
+
+[Install]
+WantedBy=timers.target

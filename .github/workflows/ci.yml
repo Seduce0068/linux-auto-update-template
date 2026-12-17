@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      - name: Compile-check Rust std-only scripts
+        run: |
+          rustc --edition 2021 --crate-type bin -D warnings scripts/auto-update-user.rs -o /tmp/auto-update-user
+          rustc --edition 2021 --crate-type bin -D warnings scripts/auto-update-system.rs -o /tmp/auto-update-system
+      - name: Shell syntax check
+        run: bash -n scripts/agent-pull.sh
+
+  secret-scan:
+    uses: Seduce0068/workflows/.github/workflows/secret-gates.yml@v1
+    with:
+      runs-on: ubuntu-latest

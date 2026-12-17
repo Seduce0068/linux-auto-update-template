@@ -1,0 +1,5 @@
+# Local git repositories to fast-forward pull when worktree is clean.
+# Supports ~ and $HOME prefixes; comments start with #.
+# Example:
+# ~/.agents
+# ~/work/my-config

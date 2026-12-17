@@ -1,0 +1,6 @@
+*.log
+*.log.*
+*.status
+*.lock
+*.bak*
+/target/
