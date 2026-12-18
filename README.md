@@ -6,6 +6,7 @@ Ubuntu / Kubuntu 系 Linux 向けの **ユーザー層・システム層 日次�
 
 ```text
 .
+├── AGENTS.md                            # コントリビュータ / AI エージェント向けガイドライン
 ├── apt/
 │   └── 99-auto-updates.conf             # /etc/apt/apt.conf.d/99-auto-updates.conf
 ├── config/
@@ -22,7 +23,7 @@ Ubuntu / Kubuntu 系 Linux 向けの **ユーザー層・システム層 日次�
 │   └── system/
 │       ├── auto-update-system.service
 │       └── auto-update-system.timer     # 毎日 02:10 + 最大 20 分ジッター
-└── .github/workflows/ci.yml             # Rust 構文・警告チェック + secret-gates
+└── .github/workflows/ci.yml             # Rust 構文・フォーマット・警告チェック + secret-gates
 ```
 
 ## 設計方針
@@ -33,7 +34,20 @@ Ubuntu / Kubuntu 系 Linux 向けの **ユーザー層・システム層 日次�
   - Git 自動更新は `git status --porcelain` が空のときのみ `git pull --ff-only` を実行し、作業中ブランチを破壊しません。
   - `fwupdmgr` はメタデータ更新と通知ログ記録のみ行い、再起動を伴うファームウェア適用は自動実行しません。
   - `auto-update-system.rs` の Snap 自動クローズは `AUTO_UPDATE_SNAP_ALLOWLIST`（既定: `/etc/auto-update/auto-close-snaps`）に明記されたアプリのみ対象です。
-- **シークレット非保持**: トークンや個人パスはコードに含めず、環境変数（`AUTO_UPDATE_DIR`, `AUTO_UPDATE_REPOS_FILE`, `AUTO_UPDATE_USER`, `AUTO_UPDATE_SNAP_ALLOWLIST`, `AGENT_PULL_REPOS_FILE`, `AGENT_PULL_NTFY`）で注入します。
+- **シークレット非保持**: トークンや個人パスはコードに含めず、環境変数とローカル設定ファイルで注入します。
+
+## 環境変数
+
+| 変数 | 対象 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `AUTO_UPDATE_DIR` | `auto-update-user.rs` | `~/.local/share/auto-update` | ログ・ロック・ステータス出力先 |
+| `AUTO_UPDATE_REPOS_FILE` | `auto-update-user.rs` | `~/.config/auto-update/repos.list` | fast-forward 対象リポジトリ一覧 |
+| `AUTO_UPDATE_NPM_EXCLUDE_PREFIX` | `auto-update-user.rs` | なし | `npm outdated -g` 自動更新から除外するパッケージ接頭辞 |
+| `AUTO_UPDATE_TZ_OFFSET_SECS` | `auto-update-user.rs` / `auto-update-system.rs` | `0`（UTC） | ログタイムスタンプの UTC オフセット秒（例: JST は `32400`） |
+| `AUTO_UPDATE_USER` | `auto-update-system.rs` | なし | Snap 一時停止時に `systemctl --user` を実行するデスクトップユーザー名 |
+| `AUTO_UPDATE_SNAP_ALLOWLIST` | `auto-update-system.rs` | `/etc/auto-update/auto-close-snaps` | Snap 更新時に一時停止を許可するアプリ一覧ファイル |
+| `AGENT_PULL_REPOS_FILE` | `agent-pull.sh` | `~/.config/auto-update/repos.list` | `agent-pull.sh` が同期するローカルリポジトリ一覧 |
+| `AGENT_PULL_NTFY` | `agent-pull.sh` | なし | 更新検知時に通知する `ntfy.sh` トピック名（空なら無効） |
 
 ## セットアップ
 
@@ -49,6 +63,9 @@ cp systemd/user/auto-update-user.{service,timer} ~/.config/systemd/user/
 
 # 読み取り専用チェック
 rust-script ~/.local/share/auto-update/auto-update-user.rs --check
+
+# Git fast-forward 同期の手動実行（任意で cron / systemd user timer に登録）
+~/.local/share/agent-pull/pull.sh
 
 # タイマー有効化
 systemctl --user daemon-reload
@@ -66,10 +83,19 @@ sudo install -m 0644 systemd/system/auto-update-system.{service,timer} /etc/syst
 # 任意: Snap 自動クローズ対象とデスクトップユーザーを指定
 sudo mkdir -p /etc/auto-update
 sudo cp config/auto-close-snaps.example /etc/auto-update/auto-close-snaps
-# 必要なら systemd drop-in で AUTO_UPDATE_USER=<your-user> を設定
+# 必要なら systemd drop-in で AUTO_UPDATE_USER=<your-user> や AUTO_UPDATE_TZ_OFFSET_SECS=32400 を設定
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now auto-update-system.timer
+```
+
+## ローカル検証
+
+```bash
+rustfmt --check --edition 2021 scripts/auto-update-user.rs scripts/auto-update-system.rs
+rustc --edition 2021 --crate-type bin -D warnings scripts/auto-update-user.rs -o /tmp/auto-update-user
+rustc --edition 2021 --crate-type bin -D warnings scripts/auto-update-system.rs -o /tmp/auto-update-system
+bash -n scripts/agent-pull.sh
 ```
 
 ## ライセンス

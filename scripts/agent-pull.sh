@@ -10,9 +10,10 @@ log() { printf '%s %s\n' "$(date '+%H:%M:%S')" "$*"; }
 
 REPOS=()
 if [ -f "$REPOS_FILE" ]; then
-  while IFS= read -r line; do
+  while IFS= read -r line || [ -n "$line" ]; do
     line="${line%%#*}"
-    line="$(printf '%s' "$line" | xargs)"
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
     [ -z "$line" ] && continue
     line="${line/#\~/$HOME}"
     line="${line//\$HOME/$HOME}"
@@ -64,13 +65,14 @@ for repo in "${REPOS[@]}"; do
   fi
 
   current=$(git symbolic-ref --short HEAD 2>/dev/null)
-  for rb in $(git branch -r --format='%(refname:short)' 2>/dev/null | grep -v -E 'HEAD|^origin$'); do
+  while IFS= read -r rb; do
+    [ -n "$rb" ] || continue
     local_name=${rb#origin/}
     [ "$local_name" = "origin" ] && continue
     [ "$local_name" = "$current" ] && continue
     git rev-parse --verify "refs/heads/$local_name" >/dev/null 2>&1 && continue
     log "$name: new remote branch '$local_name'"
-  done
+  done < <(git branch -r --format='%(refname:short)' 2>/dev/null | grep -v -E 'HEAD|^origin$' || true)
 done
 
 if [ "${#changed_repos[@]}" -gt 0 ] && [ -n "$NTFY_TOPIC" ]; then
