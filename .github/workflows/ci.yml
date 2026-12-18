@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify-scripts:
     runs-on: ubuntu-latest
@@ -26,6 +30,6 @@ jobs:
         run: bash -n scripts/agent-pull.sh
 
   secret-scan:
-    uses: Seduce0068/workflows/.github/workflows/secret-gates.yml@v1
+    uses: Seduce0068/workflows/.github/workflows/secret-gates.yml@c81d5faf4054afa78817fcbdd85e2e71b3c25ea3 # v1
     with:
       runner: ubuntu-24.04

@@ -15,7 +15,10 @@ if [ -f "$REPOS_FILE" ]; then
     line="${line#"${line%%[![:space:]]*}"}"
     line="${line%"${line##*[![:space:]]}"}"
     [ -z "$line" ] && continue
-    line="${line/#\~/$HOME}"
+    case "$line" in
+      "~") line="$HOME" ;;
+      "~/"*) line="$HOME/${line#~/}" ;;
+    esac
     line="${line//\$HOME/$HOME}"
     REPOS+=("$line")
   done < "$REPOS_FILE"
@@ -25,7 +28,7 @@ changed_repos=()
 failed_repos=()
 
 for repo in "${REPOS[@]}"; do
-  [ -d "$repo/.git" ] || continue
+  [ -e "$repo/.git" ] || continue
   name=$(basename "$repo")
   cd "$repo" || continue
 
