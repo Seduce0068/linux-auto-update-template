@@ -75,8 +75,10 @@ systemctl --user enable --now auto-update-user.timer
 ### 2. システム層（`auto-update-system` / APT）
 
 ```bash
-rustc --edition 2021 -O scripts/auto-update-system.rs -o /tmp/auto-update-system
-sudo install -m 0755 /tmp/auto-update-system /usr/local/sbin/auto-update-system
+tmpdir="$(mktemp -d)"
+rustc --edition 2021 -O scripts/auto-update-system.rs -o "$tmpdir/auto-update-system"
+sudo install -m 0755 "$tmpdir/auto-update-system" /usr/local/sbin/auto-update-system
+rm -rf "$tmpdir"
 sudo install -m 0644 apt/99-auto-updates.conf /etc/apt/apt.conf.d/99-auto-updates.conf
 sudo install -m 0644 systemd/system/auto-update-system.{service,timer} /etc/systemd/system/
 
@@ -93,8 +95,10 @@ sudo systemctl enable --now auto-update-system.timer
 
 ```bash
 rustfmt --check --edition 2021 scripts/auto-update-user.rs scripts/auto-update-system.rs
-rustc --edition 2021 --crate-type bin -D warnings scripts/auto-update-user.rs -o /tmp/auto-update-user
-rustc --edition 2021 --crate-type bin -D warnings scripts/auto-update-system.rs -o /tmp/auto-update-system
+tmpdir="$(mktemp -d)"
+rustc --edition 2021 --crate-type bin -D warnings scripts/auto-update-user.rs -o "$tmpdir/auto-update-user"
+rustc --edition 2021 --crate-type bin -D warnings scripts/auto-update-system.rs -o "$tmpdir/auto-update-system"
+rm -rf "$tmpdir"
 bash -n scripts/agent-pull.sh
 ```
 
