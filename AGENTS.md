@@ -30,8 +30,10 @@ Run all checks locally before committing:
 
 ```bash
 rustfmt --check --edition 2021 scripts/auto-update-user.rs scripts/auto-update-system.rs
-rustc --edition 2021 --crate-type bin -D warnings scripts/auto-update-user.rs -o /tmp/auto-update-user
-rustc --edition 2021 --crate-type bin -D warnings scripts/auto-update-system.rs -o /tmp/auto-update-system
+tmpdir="$(mktemp -d)"
+rustc --edition 2021 --crate-type bin -D warnings scripts/auto-update-user.rs -o "$tmpdir/auto-update-user"
+rustc --edition 2021 --crate-type bin -D warnings scripts/auto-update-system.rs -o "$tmpdir/auto-update-system"
+rm -rf "$tmpdir"
 bash -n scripts/agent-pull.sh
 betterleaks dir .
 ```
