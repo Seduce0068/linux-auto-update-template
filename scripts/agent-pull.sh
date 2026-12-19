@@ -15,10 +15,10 @@ if [ -f "$REPOS_FILE" ]; then
     line="${line#"${line%%[![:space:]]*}"}"
     line="${line%"${line##*[![:space:]]}"}"
     [ -z "$line" ] && continue
-    case "$line" in
-      "~") line="$HOME" ;;
-      "~/"*) line="$HOME/${line#~/}" ;;
-    esac
+    if [ "$line" = "~" ]; then
+      line="$HOME"
+    fi
+    line="${line/#\~\//$HOME/}"
     line="${line//\$HOME/$HOME}"
     REPOS+=("$line")
   done < "$REPOS_FILE"

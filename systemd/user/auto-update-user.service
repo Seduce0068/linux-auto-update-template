@@ -7,6 +7,7 @@ Wants=network-online.target
 Type=oneshot
 ExecStart=%h/.cargo/bin/rust-script %h/.local/share/auto-update/auto-update-user.rs
 TimeoutStartSec=7200
+NoNewPrivileges=true
 Nice=10
 IOSchedulingClass=idle
 
