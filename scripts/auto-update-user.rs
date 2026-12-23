@@ -329,6 +329,98 @@ fn npm_global_latest(log_path: &Path, failures: &mut Vec<String>) {
     }
 }
 
+// Worst case of the fixed phases: cargo-update bootstrap 3600 s, the 13_200 s
+// of per-step timeouts and npm 3600 s. Git pulls add 330 s per repository.
+const FIXED_PHASE_TIMEOUT_SECS: u64 = 20_400;
+
+// A lock without a readable PID is trusted for twice the fixed worst case.
+const UNKNOWN_PID_STALE_SECS: u64 = 2 * FIXED_PHASE_TIMEOUT_SECS;
+
+fn parse_lock_pid(contents: &str) -> Option<u32> {
+    contents
+        .lines()
+        .next()?
+        .trim()
+        .parse()
+        .ok()
+        .filter(|pid| *pid > 0)
+}
+
+// Some(true): alive, Some(false): gone, None: /proc is unavailable.
+// A recycled PID only makes the lock look busy, never stale, so it cannot
+// cause two concurrent runs.
+fn pid_alive(pid: u32) -> Option<bool> {
+    let proc_dir = Path::new("/proc");
+    if !proc_dir.is_dir() {
+        return None;
+    }
+    Some(proc_dir.join(pid.to_string()).exists())
+}
+
+// A live PID wins over age: a long run may legitimately hold the lock for
+// hours. Without a usable PID the age decides.
+fn lock_is_stale(pid: Option<u32>, age_secs: u64, alive: Option<bool>) -> bool {
+    match (pid, alive) {
+        (Some(_), Some(true)) => false,
+        (Some(_), Some(false)) => true,
+        _ => age_secs >= UNKNOWN_PID_STALE_SECS,
+    }
+}
+
+fn lock_state(lock_path: &Path) -> (String, Option<SystemTime>) {
+    let modified = fs::metadata(lock_path)
+        .ok()
+        .and_then(|meta| meta.modified().ok());
+    let contents = fs::read_to_string(lock_path).unwrap_or_default();
+    (contents, modified)
+}
+
+fn try_create_lock(lock_path: &Path) -> std::io::Result<()> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(lock_path)?;
+    let _ = writeln!(file, "{}", std::process::id());
+    Ok(())
+}
+
+// Try `create_new` first and break the lock at most once, only when its PID is
+// dead or its age exceeds the worst-case run time.
+fn acquire_lock(lock_path: &Path, log_path: &Path) -> bool {
+    match try_create_lock(lock_path) {
+        Ok(()) => return true,
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(err) => {
+            log(log_path, &format!("cannot acquire lock: {err}"));
+            return false;
+        }
+    }
+    let (contents, modified) = lock_state(lock_path);
+    let pid = parse_lock_pid(&contents);
+    let age_secs = modified
+        .and_then(|time| SystemTime::now().duration_since(time).ok())
+        .map(|age| age.as_secs())
+        .unwrap_or(u64::MAX);
+    if !lock_is_stale(pid, age_secs, pid.and_then(pid_alive)) {
+        eprintln!("auto-update-user already running or lock is fresh");
+        return false;
+    }
+    // Keep a lock that was replaced after the staleness check.
+    if lock_state(lock_path) == (contents, modified) {
+        let _ = fs::remove_file(lock_path);
+    }
+    match try_create_lock(lock_path) {
+        Ok(()) => true,
+        Err(err) => {
+            log(
+                log_path,
+                &format!("cannot acquire lock after stale-lock cleanup: {err}"),
+            );
+            false
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let check_mode = env::args()
         .skip(1)
@@ -341,25 +433,7 @@ fn main() -> ExitCode {
     }
 
     let lock_path = dir.join("user.lock");
-    if lock_path.exists() {
-        if let Ok(meta) = fs::metadata(&lock_path) {
-            if let Ok(modified) = meta.modified() {
-                if let Ok(age) = SystemTime::now().duration_since(modified) {
-                    if age.as_secs() < 7200 {
-                        eprintln!("auto-update-user already running or lock is fresh");
-                        return ExitCode::FAILURE;
-                    }
-                }
-            }
-        }
-    }
-    let _ = fs::remove_file(&lock_path);
-    if let Err(err) = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&lock_path)
-    {
-        log(&log_path, &format!("cannot acquire lock: {err}"));
+    if !acquire_lock(&lock_path, &log_path) {
         return ExitCode::FAILURE;
     }
 
@@ -445,5 +519,46 @@ fn main() -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_lock_pid_accepts_first_line_only() {
+        assert_eq!(parse_lock_pid("1234\n"), Some(1234));
+        assert_eq!(parse_lock_pid(" 42 \nignored"), Some(42));
+    }
+
+    #[test]
+    fn parse_lock_pid_rejects_invalid_values() {
+        assert_eq!(parse_lock_pid(""), None);
+        assert_eq!(parse_lock_pid("not-a-pid"), None);
+        assert_eq!(parse_lock_pid("0"), None);
+        assert_eq!(parse_lock_pid("-1"), None);
+    }
+
+    #[test]
+    fn live_pid_is_never_stale() {
+        assert!(!lock_is_stale(Some(1234), u64::MAX, Some(true)));
+    }
+
+    #[test]
+    fn dead_pid_is_stale_even_when_recent() {
+        assert!(lock_is_stale(Some(1234), 0, Some(false)));
+    }
+
+    #[test]
+    fn unknown_pid_uses_age_threshold() {
+        assert!(!lock_is_stale(None, UNKNOWN_PID_STALE_SECS - 1, None));
+        assert!(lock_is_stale(None, UNKNOWN_PID_STALE_SECS, None));
+    }
+
+    #[test]
+    fn missing_proc_falls_back_to_age_threshold() {
+        assert!(!lock_is_stale(Some(1234), 60, None));
+        assert!(lock_is_stale(Some(1234), UNKNOWN_PID_STALE_SECS, None));
     }
 }
