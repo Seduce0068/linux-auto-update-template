@@ -12,9 +12,9 @@
 
 use std::env;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{self, Command, ExitCode, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const LOG_PATH: &str = "/var/log/auto-update-system.log";
@@ -310,6 +310,71 @@ fn check() -> i32 {
     0
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum LockDecision {
+    Held { pid: Option<u32> },
+    BreakStale { pid: u32 },
+}
+
+fn parse_lock_pid(contents: &str) -> Option<u32> {
+    let line = contents
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())?;
+    line.parse::<u32>().ok().filter(|pid| *pid > 0)
+}
+
+fn lock_decision(contents: &str, pid_alive: impl Fn(u32) -> bool) -> LockDecision {
+    match parse_lock_pid(contents) {
+        Some(pid) if pid_alive(pid) => LockDecision::Held { pid: Some(pid) },
+        Some(pid) => LockDecision::BreakStale { pid },
+        // INVARIANT: without a PID we cannot prove the owner is gone, so never
+        // break the lock; doing so could run two updaters at once.
+        None => LockDecision::Held { pid: None },
+    }
+}
+
+fn pid_is_alive(pid: u32) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+}
+
+fn acquire_lock() -> Result<(), String> {
+    match fs::read_to_string(LOCK_PATH) {
+        Ok(contents) => match lock_decision(&contents, pid_is_alive) {
+            LockDecision::BreakStale { pid } => {
+                log(&format!(
+                    "stale lock {LOCK_PATH}: pid {pid} is not running; removing"
+                ));
+                fs::remove_file(LOCK_PATH)
+                    .map_err(|err| format!("cannot remove stale lock {LOCK_PATH}: {err}"))?;
+            }
+            LockDecision::Held { pid: Some(pid) } => {
+                return Err(format!(
+                    "already running (pid {pid}) or lock held: {LOCK_PATH}"
+                ));
+            }
+            LockDecision::Held { pid: None } => {
+                return Err(format!(
+                    "lock {LOCK_PATH} has no valid PID; refusing automatic removal \
+                     (delete it manually if no updater is running)"
+                ));
+            }
+        },
+        Err(err) if err.kind() == ErrorKind::NotFound => {}
+        Err(err) => return Err(format!("cannot read lock {LOCK_PATH}: {err}")),
+    }
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(LOCK_PATH)
+        .map_err(|err| format!("cannot acquire lock {LOCK_PATH}: {err}"))?;
+    if let Err(err) = writeln!(file, "{}", process::id()) {
+        let _ = fs::remove_file(LOCK_PATH);
+        return Err(format!("cannot write PID to lock {LOCK_PATH}: {err}"));
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
     if env::args()
         .skip(1)
@@ -322,16 +387,8 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    if Path::new(LOCK_PATH).exists() {
-        eprintln!("auto-update-system already running or stale lock present: {LOCK_PATH}");
-        return ExitCode::FAILURE;
-    }
-    if let Err(err) = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(LOCK_PATH)
-    {
-        eprintln!("cannot acquire lock: {err}");
+    if let Err(err) = acquire_lock() {
+        eprintln!("auto-update-system: {err}");
         return ExitCode::FAILURE;
     }
 
@@ -463,4 +520,55 @@ fn effective_uid() -> u32 {
         }
     }
     1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_pid_from_first_non_empty_line() {
+        assert_eq!(parse_lock_pid("42\n"), Some(42));
+        assert_eq!(parse_lock_pid("\n  42  \n"), Some(42));
+        assert_eq!(parse_lock_pid("42\nextra"), Some(42));
+    }
+
+    #[test]
+    fn rejects_invalid_pid_content() {
+        assert_eq!(parse_lock_pid(""), None);
+        assert_eq!(parse_lock_pid("\n \n"), None);
+        assert_eq!(parse_lock_pid("not-a-pid"), None);
+        assert_eq!(parse_lock_pid("0"), None);
+        assert_eq!(parse_lock_pid("-1"), None);
+        assert_eq!(parse_lock_pid("4294967296"), None);
+        assert_eq!(parse_lock_pid("garbage\n42"), None);
+    }
+
+    #[test]
+    fn live_pid_keeps_lock_held() {
+        assert_eq!(
+            lock_decision("42\n", |pid| pid == 42),
+            LockDecision::Held { pid: Some(42) }
+        );
+    }
+
+    #[test]
+    fn dead_pid_breaks_lock() {
+        assert_eq!(
+            lock_decision("42\n", |_| false),
+            LockDecision::BreakStale { pid: 42 }
+        );
+    }
+
+    #[test]
+    fn invalid_content_is_never_broken() {
+        assert_eq!(
+            lock_decision("garbage", |_| false),
+            LockDecision::Held { pid: None }
+        );
+        assert_eq!(
+            lock_decision("", |_| true),
+            LockDecision::Held { pid: None }
+        );
+    }
 }

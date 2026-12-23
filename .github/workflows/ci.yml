@@ -30,6 +30,10 @@ jobs:
         run: |
           rustc --edition 2021 --test scripts/auto-update-user.rs -o /tmp/auto-update-user-test
           /tmp/auto-update-user-test
+      - name: Run Rust unit tests
+        run: |
+          rustc --edition 2021 --test scripts/auto-update-system.rs -o /tmp/auto-update-system-test
+          /tmp/auto-update-system-test
       - name: Shell syntax check
         run: bash -n scripts/agent-pull.sh
 

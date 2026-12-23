@@ -30,31 +30,31 @@ failed_repos=()
 for repo in "${REPOS[@]}"; do
   [ -e "$repo/.git" ] || continue
   name=$(basename "$repo")
-  cd "$repo" || continue
+  git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || continue
 
-  if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+  if [ -n "$(git -C "$repo" status --porcelain 2>/dev/null)" ]; then
     log "$name: skip (uncommitted changes)"
     continue
   fi
 
-  before=$(git rev-parse HEAD 2>/dev/null)
+  before=$(git -C "$repo" rev-parse HEAD 2>/dev/null)
 
-  if ! git fetch --quiet --all --prune 2>/dev/null; then
+  if ! git -C "$repo" fetch --quiet --all --prune 2>/dev/null; then
     log "$name: fetch failed"
     failed_repos+=("$name")
     continue
   fi
 
-  branch=$(git symbolic-ref --short HEAD 2>/dev/null)
-  if [ -n "$branch" ] && git rev-parse --verify "origin/$branch" >/dev/null 2>&1; then
-    counts=$(git rev-list --left-right --count "HEAD...origin/$branch" 2>/dev/null)
+  branch=$(git -C "$repo" symbolic-ref --short HEAD 2>/dev/null)
+  if [ -n "$branch" ] && git -C "$repo" rev-parse --verify "origin/$branch" >/dev/null 2>&1; then
+    counts=$(git -C "$repo" rev-list --left-right --count "HEAD...origin/$branch" 2>/dev/null)
     ahead=$(echo "$counts" | cut -f1)
     behind=$(echo "$counts" | cut -f2)
     if [ "${behind:-0}" -gt 0 ] && [ "${ahead:-0}" -eq 0 ]; then
-      if git merge --ff-only --quiet "origin/$branch" 2>/dev/null; then
-        after=$(git rev-parse HEAD 2>/dev/null)
+      if git -C "$repo" merge --ff-only --quiet "origin/$branch" 2>/dev/null; then
+        after=$(git -C "$repo" rev-parse HEAD 2>/dev/null)
         if [ "$before" != "$after" ]; then
-          count=$(git rev-list --count "$before..$after" 2>/dev/null)
+          count=$(git -C "$repo" rev-list --count "$before..$after" 2>/dev/null)
           log "$name: pulled $count commit(s) on $branch"
           changed_repos+=("$name:$count")
         fi
@@ -67,15 +67,15 @@ for repo in "${REPOS[@]}"; do
     fi
   fi
 
-  current=$(git symbolic-ref --short HEAD 2>/dev/null)
+  current=$(git -C "$repo" symbolic-ref --short HEAD 2>/dev/null)
   while IFS= read -r rb; do
     [ -n "$rb" ] || continue
     local_name=${rb#origin/}
     [ "$local_name" = "origin" ] && continue
     [ "$local_name" = "$current" ] && continue
-    git rev-parse --verify "refs/heads/$local_name" >/dev/null 2>&1 && continue
+    git -C "$repo" rev-parse --verify "refs/heads/$local_name" >/dev/null 2>&1 && continue
     log "$name: new remote branch '$local_name'"
-  done < <(git branch -r --format='%(refname:short)' 2>/dev/null | grep -v -E 'HEAD|^origin$' || true)
+  done < <(git -C "$repo" branch -r --format='%(refname:short)' 2>/dev/null | grep -v -E 'HEAD|^origin$' || true)
 done
 
 if [ "${#changed_repos[@]}" -gt 0 ] && [ -n "$NTFY_TOPIC" ]; then
