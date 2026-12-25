@@ -34,6 +34,7 @@ Ubuntu / Kubuntu 系 Linux 向けの **ユーザー層・システム層 日次�
   - Git 自動更新は `git status --porcelain` が空のときのみ `git pull --ff-only` を実行し、作業中ブランチを破壊しません。
   - `fwupdmgr` はメタデータ更新と通知ログ記録のみ行い、再起動を伴うファームウェア適用は自動実行しません。
   - `auto-update-system.rs` の Snap 自動クローズは `AUTO_UPDATE_SNAP_ALLOWLIST`（既定: `/etc/auto-update/auto-close-snaps`）に明記されたアプリのみ対象です。
+  - 各 systemd サービスユニットの `[Unit]` に `OnFailure=` 失敗通知フック（オプトイン）を用意しており、通知用テンプレートユニットと組み合わせて異常終了を検知できます。
 - **シークレット非保持**: トークンや個人パスはコードに含めず、環境変数とローカル設定ファイルで注入します。
 
 ## 環境変数
@@ -89,6 +90,38 @@ sudo cp config/auto-close-snaps.example /etc/auto-update/auto-close-snaps
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now auto-update-system.timer
+```
+
+### 3. 失敗通知（`OnFailure=`）の設定（任意）
+
+`auto-update-system.service` と `auto-update-user.service` の `[Unit]` には、サービスが失敗した際に通知ユニットを起動するための `OnFailure=systemd-failure-notify@%n.service` がコメントアウト状態で含まれています（通知ユニット未作成環境でのエラーを防ぐため、既定では無効です）。
+
+1. 通知用テンプレートユニットを配置します（例: システム層は `/etc/systemd/system/systemd-failure-notify@.service`、ユーザー層は `~/.config/systemd/user/systemd-failure-notify@.service`）。
+
+```ini
+[Unit]
+Description=Failure notification for %i
+
+[Service]
+Type=oneshot
+# 例: 任意の通知スクリプトへ失敗ユニット名 (%i) を渡す
+ExecStart=/usr/local/bin/notify-systemd-failure %i
+```
+
+2. サービス側の `OnFailure=` コメントを外すか、drop-in で有効化して `daemon-reload` を実行します。
+
+```bash
+# システム層（drop-in で有効化する場合）
+sudo systemctl edit auto-update-system.service
+# [Unit]
+# OnFailure=systemd-failure-notify@%n.service
+sudo systemctl daemon-reload
+
+# ユーザー層（drop-in で有効化する場合）
+systemctl --user edit auto-update-user.service
+# [Unit]
+# OnFailure=systemd-failure-notify@%n.service
+systemctl --user daemon-reload
 ```
 
 ## ローカル検証

@@ -2,6 +2,9 @@
 Description=User-scope automatic updates (runtimes, package managers, and clean git repos)
 After=network-online.target
 Wants=network-online.target
+# Optional: enable failure notifications after preparing a user template unit (e.g. systemd-failure-notify@.service).
+# Alternatively, configure this via `systemctl --user edit auto-update-user.service`.
+# OnFailure=systemd-failure-notify@%n.service
 
 [Service]
 Type=oneshot
