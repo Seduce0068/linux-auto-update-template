@@ -2,6 +2,9 @@
 Description=System-scope automatic updates (APT/Snap/Flatpak/fwupd refresh)
 After=network-online.target
 Wants=network-online.target
+# Optional: enable failure notifications after preparing a template unit (e.g. systemd-failure-notify@.service).
+# Alternatively, configure this via `sudo systemctl edit auto-update-system.service`.
+# OnFailure=systemd-failure-notify@%n.service
 
 [Service]
 Type=oneshot
